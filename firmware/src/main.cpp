@@ -1,66 +1,48 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
-#include <string.h>
 #include "snapshot.h"
 #include "ui_format.h"
 #include "ui_render.h"
+#include "settings.h"
+#include "config_portal.h"
 
 using namespace usage;
 
 static TFT_eSPI tft;
 static Renderer renderer(tft);
-
-static UsageSnapshot fixture() {
-  UsageSnapshot s;
-  s.claude.status                      = Status::OK;
-  s.claude.last_success_at             = 100;
-  s.claude.session.utilization_percent = 16;
-  s.claude.session.resets_at           = 100 + 4320;
-  s.claude.session.present             = true;
-  s.claude.weekly.utilization_percent  = 14;
-  s.claude.weekly.resets_at            = 100 + 432000;
-  s.claude.weekly.present              = true;
-  s.codex.status                       = Status::OK;
-  s.codex.last_success_at              = 100;
-  s.codex.session.utilization_percent  = 28;
-  s.codex.session.resets_at            = 100 + 11000;
-  s.codex.session.present              = true;
-  s.codex.weekly.utilization_percent   = 14;
-  s.codex.weekly.resets_at             = 100 + 432000;
-  s.codex.weekly.present               = true;
-  return s;
-}
-
-static void fillFixture(RenderModel& m) {
-  strncpy(m.clock, "14:32", sizeof(m.clock));
-  m.wifi_rssi = -45;
-  strncpy(m.diag_ssid,          "BelleTheCat_IOT", sizeof(m.diag_ssid));
-  strncpy(m.diag_ip,            "192.168.100.211", sizeof(m.diag_ip));
-  m.diag_free_heap = 192000;
-  m.diag_uptime_s  = 42;
-  strncpy(m.diag_cookie_age,    "5m 12s", sizeof(m.diag_cookie_age));
-  strncpy(m.diag_claude_status, "ok",     sizeof(m.diag_claude_status));
-  strncpy(m.diag_codex_status,  "ok",     sizeof(m.diag_codex_status));
-}
-
-static const Screen kCycle[] = {
-  Screen::Summary, Screen::ClaudeDetail, Screen::CodexDetail, Screen::Diagnostics,
-};
-static const char* kLabel[] = {"Summary", "ClaudeDetail", "CodexDetail", "Diagnostics"};
+static Settings settings;
 
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("[boot] ui_render smoke test — auto-cycling screens");
+  settings.begin();
   renderer.begin();
+
+  // Boot-time dispatch. Config mode if no WiFi creds or no cookies.
+  // (Long-press-BOOT-to-config is wired in Task 14.)
+  if (!settings.hasWifi() || (!settings.hasClaude() && !settings.hasCodex())) {
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.setTextDatum(TL_DATUM);
+    tft.drawString("CONFIG MODE", 30, 60);
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.drawString("Join WiFi:", 30, 110);
+    tft.drawString("claude-monitor-XXXX", 30, 134);
+    tft.drawString("(open, no password)", 30, 158);
+    tft.drawString("then open any URL in", 30, 190);
+    tft.drawString("your browser.", 30, 214);
+    runConfigPortal(settings);  // never returns
+  }
+
+  // Otherwise normal mode (Task 14 wires the WiFi + sync + render loop).
+  Serial.printf("[boot] normal mode  ssid=%s  claude=%d  codex=%d\n",
+                settings.wifiSsid().c_str(),
+                (int)settings.hasClaude(), (int)settings.hasCodex());
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.drawString("normal mode (Task 14 pending)", 8, 100);
 }
 
-void loop() {
-  for (int i = 0; i < 4; ++i) {
-    Serial.printf("[render] %s\n", kLabel[i]);
-    RenderModel m = formatRender(fixture(), kCycle[i], 130);
-    fillFixture(m);
-    renderer.draw(m);
-    delay(3000);
-  }
-}
+void loop() { delay(1000); }
