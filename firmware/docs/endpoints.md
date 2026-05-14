@@ -111,7 +111,7 @@ Sub-windows (`seven_day_opus`, `seven_day_sonnet`, ...) are ignored in v1.
 
 ---
 
-## Spike result (2026-05-13)
+## Spike result — host PC (2026-05-13)
 
 Tested from host PC via `tools/probe_endpoints.py` (curl_cffi, Chrome 124
 impersonation):
@@ -120,3 +120,76 @@ impersonation):
 - Verdict: PASS (from host PC with Chrome TLS fingerprint)
 - Notes: ESP32 mbedTLS fingerprint is different — Task 2 (M0 spike on real
   device) is what actually clears the architecture decision.
+
+---
+
+## Spike result — ESP32 device (Task 2, 2026-05-13)
+
+Tested on real ESP32-D0WD-V3 (rev 3.1) via Milestone 0 spike firmware
+(`WiFiClientSecure::setInsecure()`, mbedTLS, no cert pinning).
+Three consecutive probe cycles confirmed identical results.
+
+### Results
+
+| Endpoint | Status | `content-type`       | `cf-mitigated` | Body starts with |
+|----------|--------|----------------------|----------------|-----------------|
+| Claude   | 200    | `application/json`   | *(empty)*      | `{`             |
+| Codex    | 200    | `application/json`   | *(empty)*      | `{`             |
+
+### Verdicts
+
+- **CLAUDE: PASS**
+- **CODEX: PASS**
+
+### Heap observations (3 cycles)
+
+| Probe  | heap_before (bytes) | heap_after (bytes) | delta used |
+|--------|---------------------|--------------------|------------|
+| CLAUDE | 247352–248896       | 202036–202484      | ~46 KB     |
+| CODEX  | 246624–247204       | 192044–192496      | ~55 KB     |
+
+- **Heap min observed: 192,044 bytes** (after CODEX probe)
+- Heap stays well above the 30 KB danger threshold (R3 did not materialize)
+- Total heap consumed across one full cycle (both probes): ~57 KB below boot free
+
+### Boot output (verbatim, first full cycle)
+
+```
+[boot] cloudflare spike
+[wifi] connecting to BelleTheCat_IOT .
+[wifi] OK  ip=192.168.100.211 rssi=-45
+
+[CLAUDE] heap_before=248896
+[CLAUDE] status=200  content-type=application/json  cf-mitigated=
+[CLAUDE] body[578]:
+{"five_hour":{"utilization":19.0,"resets_at":"2026-05-14T05:20:00.926206+00:00"},...}
+[CLAUDE] heap_after=202484
+
+[CODEX] heap_before=247204
+[CODEX] status=200  content-type=application/json  cf-mitigated=
+[CODEX] set-cookie=_cfuvid=Doa4LN5I0TjdJk7H87WZS69MKXjapGRQ4dZxLYhkbjk-...
+[CODEX] body[1566]:
+{"user_id":"user-3xdWKFtjU7Djs9lhY8yHcEwy","plan_type":"prolite","rate_limit":{...}}
+[CODEX] heap_after=192496
+
+===== VERDICT  CLAUDE: PASS  CODEX: PASS =====
+```
+
+### Additional notes
+
+- Cloudflare did NOT challenge either request from ESP32 mbedTLS (no `cf-mitigated`
+  header, no HTML body). The `cf_clearance` + `sessionKey`/session-token cookies
+  in the cookie jar appear sufficient for Cloudflare to pass the device through.
+- Codex response returned a refreshed `_cfuvid` cookie in `set-cookie` — this is
+  normal CF bot-management behavior and does not indicate a block.
+- The bearer token in `CODEX_BEARER` is a short-lived JWT (~60 min). Task 13
+  (codex_fetcher) must implement the `/api/auth/session` refresh dance before
+  calling `/backend-api/codex/usage` each sync cycle.
+- Cookie blobs are large (~3–4 KB Claude, ~3 KB Codex) but fit comfortably in
+  heap given ~190 KB free after both probes complete.
+
+### Architecture decision
+
+**PROCEED** — both endpoints pass from ESP32 mbedTLS without Cloudflare
+mitigation. The native HTTPS approach (Task 11) is viable. No TLS fingerprinting
+workaround required.
