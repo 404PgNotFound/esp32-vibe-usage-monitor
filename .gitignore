@@ -1,0 +1,5 @@
+firmware/.pio/
+firmware/secrets.h
+firmware/.vscode/
+*.swp
+.DS_Store
