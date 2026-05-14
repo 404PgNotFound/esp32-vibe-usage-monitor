@@ -1,5 +1,6 @@
 firmware/.pio/
 firmware/secrets.h
 firmware/.vscode/
+tools/.venv/
 *.swp
 .DS_Store
