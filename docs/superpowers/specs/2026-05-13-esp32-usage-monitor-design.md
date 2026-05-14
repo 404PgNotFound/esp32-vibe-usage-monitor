@@ -295,6 +295,28 @@ ESP32-S3 which has PSRAM. Track free heap in diagnostics screen from day 1.
 this is the form Cloudflare picks for our requests, R1 mitigation steps
 apply.
 
+## Phase 2 — visual polish (out of scope for v1)
+
+v1 ships with a deliberately utilitarian UI: outlined bars, default GFX
+fonts, four flat colors. Once the device is functional and we've lived
+with the real numbers for a few days, three tiers of polish are on the
+table:
+
+- **Tier 1 — same renderer, better detail.** Smooth / anti-aliased fonts
+  (TFT_eSPI's `SMOOTH_FONT` path), rounded bar caps, accent colors,
+  small monochrome icons for Claude / Codex / WiFi, subtle separators.
+  ~½ day, no architectural change.
+- **Tier 2 — LVGL.** Replace `ui_render` with an LVGL screen tree:
+  anti-aliased everything, gradients, animated bars, themed widgets,
+  screen transitions. Fetchers and `ui_format` are untouched — LVGL just
+  consumes the same `RenderModel`. ~40 KB extra flash, ~20 KB heap.
+- **Tier 3 — bespoke artwork.** Hand-designed mockup (Figma → PNG
+  sprites baked into flash), custom layout, animated transitions. Needs
+  a mockup first.
+
+The right tier is decided after v1 ships; design the polish for the
+device once you know what it actually feels like to use it.
+
 ## Testing
 
 - **Unit (host, PlatformIO `test_native`)**: JSON parser fixtures for each
