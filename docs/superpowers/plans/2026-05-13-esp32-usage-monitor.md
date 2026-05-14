@@ -412,6 +412,11 @@ git commit -m "spike(firmware): Milestone 0 — direct HTTPS to claude.ai works"
 
 Pure header. Used by every subsequent module.
 
+> **Post-spike revision (2026-05-13):** real API responses expose
+> *utilization percentages*, not raw counts. The `Window` struct below
+> reflects that — no `used` / `limit` / `unit` fields. See
+> `firmware/docs/endpoints.md` for the source-of-truth mapping.
+
 **Files:**
 - Create: `firmware/src/snapshot.h`
 
@@ -424,11 +429,9 @@ Pure header. Used by every subsequent module.
 namespace usage {
 
 struct Window {
-  uint32_t used = 0;
-  uint32_t limit = 0;
-  char     unit[12] = "";        // "tokens", "messages", "M-tokens"
-  int64_t  resets_at = 0;        // unix seconds, 0 = unknown
-  bool     present = false;      // false ⇒ omit from UI
+  uint8_t  utilization_percent = 0;   // 0..100
+  int64_t  resets_at = 0;             // unix seconds, 0 = unknown
+  bool     present = false;           // false ⇒ omit from UI
 };
 
 enum class Status : uint8_t {
@@ -442,8 +445,8 @@ enum class Status : uint8_t {
 struct SourceState {
   Status   status = Status::NEVER_SYNCED;
   int64_t  last_success_at = 0;
-  Window   session;
-  Window   weekly;
+  Window   session;          // five-hour / primary window
+  Window   weekly;           // seven-day / secondary window
 };
 
 struct UsageSnapshot {
@@ -935,7 +938,12 @@ git commit -m "feat(firmware): UI screen state machine"
 
 ## Task 7: `ui_format` module — snapshot → display strings (TDD on native)
 
-Pure transformer: given a `UsageSnapshot`, `Screen`, and `now_unix`, produce a `RenderModel` (plain text strings + bar percentages + colors). The renderer module consumes this. Native-testable.
+Pure transformer: `UsageSnapshot` + `Screen` + `now_unix` → `RenderModel`
+(text strings + percentages + colors). Renderer consumes this. Native-testable.
+
+> **Post-spike revision (2026-05-13):** APIs expose utilization percent only,
+> not raw token counts. No "152k / 200k" strings — just percent + reset
+> time. Both Claude and Codex have session + weekly windows for symmetry.
 
 **Files:**
 - Create: `firmware/src/ui_format.h`
@@ -956,19 +964,21 @@ static UsageSnapshot makeSnap() {
   UsageSnapshot s;
   s.claude.status = Status::OK;
   s.claude.last_success_at = 1747166000;
-  s.claude.session = { 152000, 200000, "tokens", 1747170000, true };
-  s.claude.weekly  = { 1200000, 5000000, "M-tokens", 1747400000, true };
+  s.claude.session = { /*pct*/ 16, /*resets*/ 1747170000, /*present*/ true };
+  s.claude.weekly  = { /*pct*/ 14, /*resets*/ 1747400000, /*present*/ true };
   s.codex.status = Status::OK;
   s.codex.last_success_at = 1747166000;
-  s.codex.session = { 42, 150, "messages", 1747180000, true };
+  s.codex.session = { /*pct*/ 28, /*resets*/ 1747180000, /*present*/ true };
+  s.codex.weekly  = { /*pct*/ 14, /*resets*/ 1747400000, /*present*/ true };
   return s;
 }
 
-void test_summary_lines(void) {
+void test_summary_percents(void) {
   RenderModel m = formatRender(makeSnap(), Screen::Summary, 1747166030);
-  TEST_ASSERT_EQUAL_INT(76, m.claude_session_pct);   // 152/200
-  TEST_ASSERT_EQUAL_INT(28, m.codex_session_pct);    // 42/150
-  TEST_ASSERT_TRUE(strstr(m.claude_used, "152k") != nullptr);
+  TEST_ASSERT_EQUAL_INT(16, m.claude_session_pct);
+  TEST_ASSERT_EQUAL_INT(14, m.claude_weekly_pct);
+  TEST_ASSERT_EQUAL_INT(28, m.codex_session_pct);
+  TEST_ASSERT_EQUAL_INT(14, m.codex_weekly_pct);
   TEST_ASSERT_TRUE(strstr(m.footer, "30s") != nullptr);
 }
 
@@ -983,23 +993,31 @@ void test_status_dot_colors(void) {
 
 void test_drifting_after_90s(void) {
   UsageSnapshot s = makeSnap();
-  // last_success was 1747166000; now is 100s later
   RenderModel m = formatRender(s, Screen::Summary, 1747166100);
   TEST_ASSERT_EQUAL(int(DotColor::Yellow), int(m.claude_dot));
 }
 
 void test_resets_in_human(void) {
-  // resets_at = now + 1h 12m 30s
+  // resets_at = now + 4350s = 1h 12m 30s
   RenderModel m = formatRender(makeSnap(), Screen::Summary, 1747165650);
   TEST_ASSERT_TRUE(strstr(m.claude_resets_in, "1h 12m") != nullptr);
 }
 
+void test_absent_window(void) {
+  UsageSnapshot s;  // all defaults — nothing present
+  RenderModel m = formatRender(s, Screen::Summary, 1747166030);
+  TEST_ASSERT_EQUAL_INT(-1, m.claude_session_pct);
+  TEST_ASSERT_FALSE(m.claude_present);
+  TEST_ASSERT_EQUAL_STRING("never synced", m.footer);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
-  RUN_TEST(test_summary_lines);
+  RUN_TEST(test_summary_percents);
   RUN_TEST(test_status_dot_colors);
   RUN_TEST(test_drifting_after_90s);
   RUN_TEST(test_resets_in_human);
+  RUN_TEST(test_absent_window);
   return UNITY_END();
 }
 ```
@@ -1015,6 +1033,7 @@ pio test -e native -f test_ui_format
 ```cpp
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 #include "snapshot.h"
 #include "ui_state.h"
 
@@ -1033,22 +1052,22 @@ struct RenderModel {
 
   // Claude panel
   bool     claude_present;
-  int      claude_session_pct;     // 0..100, -1 if N/A
-  char     claude_used[24];        // "152k / 200k tokens"
-  char     claude_resets_in[24];   // "1h 12m"
+  int      claude_session_pct;             // 0..100, -1 if N/A
+  char     claude_resets_in[24];           // "1h 12m"
   int      claude_weekly_pct;
-  char     claude_weekly_used[24];
+  char     claude_weekly_resets_in[24];
 
   // Codex panel
   bool     codex_present;
   int      codex_session_pct;
-  char     codex_used[24];
   char     codex_resets_in[24];
+  int      codex_weekly_pct;
+  char     codex_weekly_resets_in[24];
 
   // Footer
-  char     footer[40];             // "updated 12s ago"
+  char     footer[40];                     // "updated 12s ago" or "never synced"
 
-  // Diagnostics extras (filled for Screen::Diagnostics)
+  // Diagnostics (filled when screen == Diagnostics)
   char     diag_ip[20];
   char     diag_ssid[32];
   int      diag_free_heap;
@@ -1060,9 +1079,7 @@ struct RenderModel {
 
 RenderModel formatRender(const UsageSnapshot& s, Screen screen, int64_t now_unix);
 
-// Side-effect-free helpers exposed for tests
 void formatHumanDuration(int64_t seconds, char* out, size_t out_size);
-void formatCount(uint32_t n, char* out, size_t out_size);     // "152k", "1.2M"
 DotColor dotFor(const SourceState& s, int64_t now_unix);
 
 }  // namespace usage
@@ -1076,12 +1093,6 @@ DotColor dotFor(const SourceState& s, int64_t now_unix);
 #include <string.h>
 
 namespace usage {
-
-void formatCount(uint32_t n, char* out, size_t out_size) {
-  if (n >= 1000000) snprintf(out, out_size, "%.1fM", n / 1e6);
-  else if (n >= 1000) snprintf(out, out_size, "%uk", n / 1000);
-  else snprintf(out, out_size, "%u", n);
-}
 
 void formatHumanDuration(int64_t seconds, char* out, size_t out_size) {
   if (seconds < 0) seconds = 0;
@@ -1107,26 +1118,16 @@ DotColor dotFor(const SourceState& s, int64_t now_unix) {
 }
 
 static int pctOf(const Window& w) {
-  if (!w.present || w.limit == 0) return -1;
-  uint32_t p = (uint64_t)w.used * 100ULL / w.limit;
-  return p > 100 ? 100 : (int)p;
+  if (!w.present) return -1;
+  return w.utilization_percent > 100 ? 100 : (int)w.utilization_percent;
 }
 
-static void fillPanel(const SourceState& src, int64_t now,
-                      int& pct, char* used, size_t used_n,
-                      char* resets, size_t resets_n,
-                      const char* unit_default) {
-  pct = pctOf(src.session);
-  if (src.session.present) {
-    char u[12], l[12];
-    formatCount(src.session.used,  u, sizeof(u));
-    formatCount(src.session.limit, l, sizeof(l));
-    snprintf(used, used_n, "%s / %s %s", u, l,
-             src.session.unit[0] ? src.session.unit : unit_default);
-    formatHumanDuration(src.session.resets_at - now, resets, resets_n);
+static void fillResets(const Window& w, int64_t now,
+                       char* out, size_t out_n) {
+  if (w.present && w.resets_at > 0) {
+    formatHumanDuration(w.resets_at - now, out, out_n);
   } else {
-    snprintf(used, used_n, "—");
-    snprintf(resets, resets_n, "—");
+    snprintf(out, out_n, "—");
   }
 }
 
@@ -1136,30 +1137,22 @@ RenderModel formatRender(const UsageSnapshot& s, Screen screen, int64_t now_unix
   m.claude_dot = dotFor(s.claude, now_unix);
   m.codex_dot  = dotFor(s.codex, now_unix);
 
-  m.claude_present = s.claude.session.present;
-  fillPanel(s.claude, now_unix,
-            m.claude_session_pct,
-            m.claude_used,  sizeof(m.claude_used),
-            m.claude_resets_in, sizeof(m.claude_resets_in),
-            "tokens");
+  m.claude_present     = s.claude.session.present;
+  m.claude_session_pct = pctOf(s.claude.session);
+  m.claude_weekly_pct  = pctOf(s.claude.weekly);
+  fillResets(s.claude.session, now_unix,
+             m.claude_resets_in, sizeof(m.claude_resets_in));
+  fillResets(s.claude.weekly, now_unix,
+             m.claude_weekly_resets_in, sizeof(m.claude_weekly_resets_in));
 
-  m.claude_weekly_pct = pctOf(s.claude.weekly);
-  if (s.claude.weekly.present) {
-    char u[12], l[12];
-    formatCount(s.claude.weekly.used,  u, sizeof(u));
-    formatCount(s.claude.weekly.limit, l, sizeof(l));
-    snprintf(m.claude_weekly_used, sizeof(m.claude_weekly_used),
-             "%s / %s %s", u, l, s.claude.weekly.unit);
-  }
+  m.codex_present     = s.codex.session.present;
+  m.codex_session_pct = pctOf(s.codex.session);
+  m.codex_weekly_pct  = pctOf(s.codex.weekly);
+  fillResets(s.codex.session, now_unix,
+             m.codex_resets_in, sizeof(m.codex_resets_in));
+  fillResets(s.codex.weekly, now_unix,
+             m.codex_weekly_resets_in, sizeof(m.codex_weekly_resets_in));
 
-  m.codex_present = s.codex.session.present;
-  fillPanel(s.codex, now_unix,
-            m.codex_session_pct,
-            m.codex_used,  sizeof(m.codex_used),
-            m.codex_resets_in, sizeof(m.codex_resets_in),
-            "messages");
-
-  // Footer: pick the most-recent successful sync to display age.
   int64_t newest = s.claude.last_success_at > s.codex.last_success_at
                    ? s.claude.last_success_at : s.codex.last_success_at;
   if (newest == 0) {
