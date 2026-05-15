@@ -42,6 +42,8 @@ struct RenderModel {
   char     diag_cookie_age[24];
   char     diag_claude_status[20];
   char     diag_codex_status[20];
+  char     diag_codex_http[32];
+  char     diag_codex_error[80];
 };
 
 RenderModel formatRender(const UsageSnapshot& s, Screen screen, int64_t now_unix);

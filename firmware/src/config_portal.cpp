@@ -53,6 +53,11 @@ void runConfigPortal(Settings& settings) {
     if (req->hasParam("codex_cookie", true)) {
       settings.setCodex(req->getParam("codex_cookie", true)->value());
     }
+    if (req->hasParam("codex_bearer", true)) {
+      String bearer = req->getParam("codex_bearer", true)->value();
+      bearer.trim();
+      if (bearer.length() > 0) settings.setCodexBearer(bearer);
+    }
     req->send(200, "text/html",
               "<h1>Saved. Rebooting&hellip;</h1>");
     delay(800);

@@ -24,7 +24,7 @@ void test_summary_percents(void) {
   TEST_ASSERT_EQUAL_INT(14, m.claude_weekly_pct);
   TEST_ASSERT_EQUAL_INT(28, m.codex_session_pct);
   TEST_ASSERT_EQUAL_INT(14, m.codex_weekly_pct);
-  TEST_ASSERT_TRUE(strstr(m.footer, "30s") != nullptr);
+  TEST_ASSERT_TRUE(strstr(m.footer, "<1m") != nullptr);
 }
 
 void test_status_dot_colors(void) {

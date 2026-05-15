@@ -36,6 +36,7 @@ FetchResult httpsGetWithCookies(const String& url, const String& cookie,
 
   HTTPClient http;
   if (!http.begin(client, url)) return r;
+  http.setTimeout(20000);
 
   http.addHeader("Cookie", cookie);
   http.addHeader("User-Agent", user_agent);
@@ -58,6 +59,7 @@ FetchResult httpsGetWithCookies(const String& url, const String& cookie,
   String ct   = http.header("content-type");
   String cf   = http.header("cf-mitigated");
   String sc   = http.header("set-cookie");
+  r.body = body;
 
   // Merge Set-Cookie into the jar
   CookieJar jar;
@@ -71,7 +73,6 @@ FetchResult httpsGetWithCookies(const String& url, const String& cookie,
     r.outcome = FetchOutcome::BadAuth;
   } else if (status >= 200 && status < 300 && ct.indexOf("application/json") >= 0) {
     r.outcome = FetchOutcome::Ok;
-    r.body = body;
   } else {
     r.outcome = FetchOutcome::Unreachable;
   }

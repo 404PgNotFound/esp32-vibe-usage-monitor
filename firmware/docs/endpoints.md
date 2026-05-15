@@ -63,11 +63,11 @@ Sub-windows (`seven_day_opus`, `seven_day_sonnet`, ...) are ignored in v1.
 - **Method:** `GET`
 - **Required cookies:** `__Secure-next-auth.session-token.0`,
   `__Secure-next-auth.session-token.1`, `cf_clearance`, `__cf_bm`, `_puid`,
-  plus other Firefox-set chatgpt.com cookies (send the whole jar).
+  and `_cfuvid`. `tools/build_secrets.py` intentionally emits this minimal
+  verified set to keep device storage small.
 - **Bearer token:** required. Obtain by `GET https://chatgpt.com/api/auth/session`
   with the same cookies — response `.accessToken` is the bearer that
-  `/backend-api/codex/usage` requires. Token lives ~60 min; refresh by
-  re-hitting `/api/auth/session` (cookie-authenticated).
+  `/backend-api/codex/usage` requires. Token lives about 60 minutes.
 - **Required headers:**
   - `Authorization: Bearer <accessToken>`
   - `User-Agent: Mozilla/5.0 ...`
@@ -103,11 +103,10 @@ Sub-windows (`seven_day_opus`, `seven_day_sonnet`, ...) are ignored in v1.
 
 `plan_type` and `additional_rate_limits` ignored in v1.
 
-> **The bearer-token refresh dance is firmware-side complexity Claude doesn't
-> have.** Plan accordingly: every sync cycle, the Codex fetcher hits
-> `/api/auth/session` first to get a fresh bearer, then calls
-> `/backend-api/codex/usage`. Two HTTPS round-trips per sync. Or cache the
-> bearer for ~50 min between refreshes.
+> **Refresh model:** The ESP32 does not call `/api/auth/session`.
+> That endpoint returned truncated bodies on-device during testing. The host
+> refreshes Firefox cookies and the Codex bearer with `tools/build_secrets.py`,
+> then sends them over USB serial with `tools/push_serial.py`.
 
 ---
 
@@ -156,7 +155,7 @@ Three consecutive probe cycles confirmed identical results.
 
 ```
 [boot] cloudflare spike
-[wifi] connecting to BelleTheCat_IOT .
+[wifi] connecting to <ssid> .
 [wifi] OK  ip=192.168.100.211 rssi=-45
 
 [CLAUDE] heap_before=248896
@@ -182,14 +181,58 @@ Three consecutive probe cycles confirmed identical results.
   in the cookie jar appear sufficient for Cloudflare to pass the device through.
 - Codex response returned a refreshed `_cfuvid` cookie in `set-cookie` — this is
   normal CF bot-management behavior and does not indicate a block.
-- The bearer token in `CODEX_BEARER` is a short-lived JWT (~60 min). Task 13
-  (codex_fetcher) must implement the `/api/auth/session` refresh dance before
-  calling `/backend-api/codex/usage` each sync cycle.
-- Cookie blobs are large (~3–4 KB Claude, ~3 KB Codex) but fit comfortably in
-  heap given ~190 KB free after both probes complete.
+- The bearer token in `CODEX_BEARER` is a short-lived JWT (~60 min). It is
+  refreshed host-side and pushed over USB serial.
+- Cookie blobs are large enough that firmware stores them in SPIFFS files
+  rather than NVS. NVS is retained for WiFi, Claude org, and legacy fallback.
 
 ### Architecture decision
 
 **PROCEED** — both endpoints pass from ESP32 mbedTLS without Cloudflare
 mitigation. The native HTTPS approach (Task 11) is viable. No TLS fingerprinting
 workaround required.
+
+---
+
+## Device Credential Storage
+
+Large values are stored in SPIFFS:
+
+- Claude cookie header: `/c_cookie.txt`
+- Codex cookie header: `/x_cookie.txt`
+- Codex bearer: `/x_bearer.txt`
+
+Small values remain in NVS:
+
+- WiFi SSID/password
+- Claude organization UUID
+
+Legacy NVS chunked credential reads remain as a fallback so older flashed
+devices can migrate forward.
+
+## USB Serial Refresh Protocol
+
+`tools/push_serial.py` opens the USB serial port, regenerates `firmware/secrets.h`
+with the project venv, and sends credentials in acknowledged chunks:
+
+```text
+@usage:begin
+@usage:clear_codex
+@usage:start codex_bearer
+@usage:part=<160-byte payload>
+...
+@usage:commit codex_bearer
+@usage:start codex_cookie
+...
+@usage:end
+```
+
+Expected final acknowledgement:
+
+```text
+@usage:ok codex_cookie=<full length> codex_bearer=<full length> claude_cookie=<full length> claude_org=36
+```
+
+Opening serial resets this board through the USB-UART auto-reset circuit. The
+firmware waits briefly during boot and pauses normal sync while a serial refresh
+is active.

@@ -22,6 +22,9 @@ struct SourceState {
   int64_t  last_success_at = 0;
   Window   session;          // five-hour / primary window
   Window   weekly;           // seven-day / secondary window
+  int      last_http_status = 0;
+  uint8_t  last_fetch_outcome = 0;
+  char     last_error[160] = {0};
 };
 
 struct UsageSnapshot {

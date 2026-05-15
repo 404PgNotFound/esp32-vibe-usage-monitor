@@ -1,7 +1,6 @@
 #pragma once
 #include "ui_format.h"
-
-class TFT_eSPI;
+#include <TFT_eSPI.h>
 
 namespace usage {
 
@@ -13,13 +12,8 @@ class Renderer {
 
  private:
   TFT_eSPI& tft_;
-  void drawTopBar(const RenderModel& m);
-  void drawSummary(const RenderModel& m);
-  void drawClaudeDetail(const RenderModel& m);
-  void drawCodexDetail(const RenderModel& m);
-  void drawDiagnostics(const RenderModel& m);
-  void drawBar(int x, int y, int w, int h, int pct, uint16_t color);
-  void drawDot(int x, int y, DotColor c);
+  RenderModel prev_{};
+  bool have_prev_ = false;
 };
 
 }  // namespace usage

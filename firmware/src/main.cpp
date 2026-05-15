@@ -9,6 +9,7 @@
 #include "settings.h"
 #include "config_portal.h"
 #include "net.h"
+#include "serial_refresh.h"
 #include "claude_fetcher.h"
 #include "codex_fetcher.h"
 #include "ui_format.h"
@@ -62,13 +63,18 @@ static void enterConfigMode() {
 
 #ifdef HAVE_SECRETS
 static void seedFromSecretsIfEmpty() {
-  // First-boot only: if NVS has no WiFi creds, copy them in from secrets.h.
-  if (settings.hasWifi()) return;
+  // Per-field seed: fills any individual field NVS doesn't have. Serial refresh
+  // owns routine Codex rotation, so boot must not rewrite large Codex blobs on
+  // every USB reconnect/reset.
   if (strlen(WIFI_SSID) == 0) return;
-  settings.setWifi(WIFI_SSID, WIFI_PASSWORD);
-  settings.setClaude(CLAUDE_COOKIE, CLAUDE_ORG_UUID);
-  settings.setCodex(CODEX_COOKIE);
-  Serial.println("[boot] seeded NVS from secrets.h");
+  bool wrote = false;
+  if (!settings.hasWifi())   { settings.setWifi(WIFI_SSID, WIFI_PASSWORD); wrote = true; }
+  if (!settings.hasClaude()) { settings.setClaude(CLAUDE_COOKIE, CLAUDE_ORG_UUID); wrote = true; }
+  if (!settings.hasCodexBearer() && strlen(CODEX_BEARER) > 0)
+    { settings.setCodexBearer(CODEX_BEARER); wrote = true; }
+  if (!settings.hasCodex() && strlen(CODEX_COOKIE) > 0)
+    { settings.setCodex(CODEX_COOKIE); wrote = true; }
+  if (wrote) Serial.println("[boot] seeded NVS from secrets.h");
 }
 #else
 static void seedFromSecretsIfEmpty() {}
@@ -80,6 +86,19 @@ static void syncOnce() {
   Serial.printf("[sync] claude=%d codex=%d  free=%u\n",
                 (int)snap.claude.status, (int)snap.codex.status,
                 (unsigned)ESP.getFreeHeap());
+}
+
+static void serialRefreshWindow(uint32_t ms) {
+  uint32_t start = millis();
+  while (millis() - start < ms) {
+    pollSerialRefresh(settings);
+    delay(10);
+  }
+  start = millis();
+  while (serialRefreshActive() && millis() - start < 25000) {
+    pollSerialRefresh(settings);
+    delay(10);
+  }
 }
 
 static const char* statusStr(Status s) {
@@ -105,10 +124,13 @@ static void renderOnce() {
     snprintf(m.diag_ip,   sizeof(m.diag_ip),   "%s", WiFi.localIP().toString().c_str());
     snprintf(m.diag_ssid, sizeof(m.diag_ssid), "%s", settings.wifiSsid().c_str());
     m.diag_free_heap = (int)ESP.getFreeHeap();
-    m.diag_uptime_s  = millis() / 1000;
+    m.diag_uptime_s  = (millis() / 5000) * 5;
     snprintf(m.diag_cookie_age,    sizeof(m.diag_cookie_age),    "—");
     snprintf(m.diag_claude_status, sizeof(m.diag_claude_status), "%s", statusStr(snap.claude.status));
     snprintf(m.diag_codex_status,  sizeof(m.diag_codex_status),  "%s", statusStr(snap.codex.status));
+    snprintf(m.diag_codex_http,    sizeof(m.diag_codex_http),    "http:%d out:%u",
+             snap.codex.last_http_status, (unsigned)snap.codex.last_fetch_outcome);
+    snprintf(m.diag_codex_error,   sizeof(m.diag_codex_error),   "%s", snap.codex.last_error);
   }
 
   renderer.draw(m);
@@ -122,6 +144,7 @@ void setup() {
   renderer.begin();
 
   seedFromSecretsIfEmpty();
+  serialRefreshWindow(2500);
 
   if (!settings.hasWifi()) { enterConfigMode(); return; }
 
@@ -141,6 +164,12 @@ void setup() {
 }
 
 void loop() {
+  pollSerialRefresh(settings);
+  if (serialRefreshActive()) {
+    delay(10);
+    return;
+  }
+
   // Button: BOOT is active-low (INPUT_PULLUP).
   ButtonEvent ev = button_fsm.update(digitalRead(kButtonPin) == LOW, millis());
   ui_state.apply(ev);

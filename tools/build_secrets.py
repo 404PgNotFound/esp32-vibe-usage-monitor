@@ -39,8 +39,18 @@ def claude_cookie_str(jar) -> str:
 
 
 def codex_cookie_str(jar) -> str:
+    # Keep the ESP32 NVS footprint low. This minimal set has been verified to
+    # fetch both /api/auth/session and /backend-api/codex/usage with curl_cffi.
+    keep = {
+        "__Secure-next-auth.session-token.0",
+        "__Secure-next-auth.session-token.1",
+        "cf_clearance",
+        "__cf_bm",
+        "_puid",
+        "_cfuvid",
+    }
     return "; ".join(f"{c.name}={c.value}" for c in jar
-                     if c.domain.lstrip(".") in ("chatgpt.com", ".chatgpt.com"))
+                     if c.domain.lstrip(".") == "chatgpt.com" and c.name in keep)
 
 
 def discover_claude_org(jar) -> str:
@@ -51,13 +61,34 @@ def discover_claude_org(jar) -> str:
     r.raise_for_status()
     data = r.json()
     mems = data["account"]["memberships"]
-    # Prefer claude_max / claude_pro / claude_team — anything that isn't api_evaluation
+
+    candidates: list[str] = []
+    for c in jar:
+        if c.name == "lastActiveOrg" and c.value:
+            candidates.append(c.value)
+
+    # Prefer likely chat-plan orgs, then try every membership. Some accounts
+    # have non-api_eval orgs that still 403 /usage.
     for m in mems:
         tier = (m["organization"].get("rate_limit_tier") or "")
-        if "api_evaluation" not in tier:
-            return m["organization"]["uuid"]
-    # Fall back to first membership
-    return mems[0]["organization"]["uuid"]
+        uuid = m["organization"]["uuid"]
+        if any(s in tier for s in ("claude_max", "claude_pro", "claude_team")):
+            candidates.append(uuid)
+    for m in mems:
+        candidates.append(m["organization"]["uuid"])
+
+    seen = set()
+    for uuid in candidates:
+        if uuid in seen:
+            continue
+        seen.add(uuid)
+        u = requests.get(f"https://claude.ai/api/organizations/{uuid}/usage",
+                         cookies=jar, impersonate="chrome124",
+                         headers={"Accept": "application/json"}, timeout=20)
+        if u.status_code == 200:
+            return uuid
+
+    return candidates[0] if candidates else mems[0]["organization"]["uuid"]
 
 
 def codex_bearer(jar) -> str | None:

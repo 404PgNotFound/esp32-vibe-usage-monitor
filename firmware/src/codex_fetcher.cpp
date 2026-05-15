@@ -52,40 +52,40 @@ bool parseCodexAuthSession(const char* body, char* out, size_t out_size) {
 #ifndef UNIT_TEST
 void fetchCodex(Settings& settings, const char* user_agent, SourceState& st) {
   String cookie = settings.codexCookie();
-  if (cookie.length() == 0) { st.status = Status::STALE_AUTH; return; }
-
-  // Stage 1: bearer refresh.
-  FetchResult auth = httpsGetWithCookies(
-      "https://chatgpt.com/api/auth/session", cookie, String(user_agent));
-  if (auth.outcome != FetchOutcome::Ok) {
-    switch (auth.outcome) {
-      case FetchOutcome::BadAuth:             st.status = Status::STALE_AUTH; break;
-      case FetchOutcome::BlockedByCloudflare: st.status = Status::BLOCKED_BY_CLOUDFLARE; break;
-      default:                                st.status = Status::UNREACHABLE; break;
-    }
-    return;
-  }
-  if (auth.merged_cookie.length()) settings.updateCodexCookie(auth.merged_cookie);
-  cookie = settings.codexCookie();
-
-  char bearer[2048] = {0};
-  if (!parseCodexAuthSession(auth.body.c_str(), bearer, sizeof(bearer))) {
+  if (cookie.length() == 0) {
     st.status = Status::STALE_AUTH;
+    snprintf(st.last_error, sizeof(st.last_error), "missing codex cookie");
     return;
   }
 
-  // Stage 2: usage.
+  // ESP32 can't read chatgpt.com/api/auth/session reliably, so the bearer is
+  // supplied externally via secrets.h seed or USB serial refresh.
+  String bearer = settings.codexBearer();
+  if (bearer.length() == 0) {
+    st.status = Status::STALE_AUTH;
+    snprintf(st.last_error, sizeof(st.last_error), "missing codex bearer");
+    return;
+  }
+
+  // Single HTTPS call: cookies + bearer → usage JSON.
   FetchResult usage = httpsGetWithCookies(
       "https://chatgpt.com/backend-api/codex/usage", cookie,
-      String(user_agent), String(bearer));
+      String(user_agent), bearer);
+  st.last_http_status = usage.http_status;
+  st.last_fetch_outcome = (uint8_t)usage.outcome;
+  snprintf(st.last_error, sizeof(st.last_error), "%s",
+           usage.body.substring(0, sizeof(st.last_error) - 1).c_str());
   switch (usage.outcome) {
     case FetchOutcome::Ok:
       if (parseCodexUsage(usage.body.c_str(), st)) {
         st.status = Status::OK;
+        st.last_error[0] = '\0';
         st.last_success_at = time(nullptr);
         if (usage.merged_cookie.length()) settings.updateCodexCookie(usage.merged_cookie);
       } else {
         st.status = Status::UNREACHABLE;
+        snprintf(st.last_error, sizeof(st.last_error), "parse failed: %s",
+                 usage.body.substring(0, 120).c_str());
       }
       break;
     case FetchOutcome::BadAuth:             st.status = Status::STALE_AUTH; break;

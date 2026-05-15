@@ -25,6 +25,9 @@ textarea{min-height:6em}button{background:#37f;color:#fff;border:0;padding:.7em 
   <fieldset><legend>Codex</legend>
     <label>Cookie header value</label>
     <textarea name="codex_cookie" placeholder="__Secure-next-auth.session-token=...; cf_clearance=..."></textarea>
+    <label>Bearer token</label>
+    <textarea name="codex_bearer" placeholder="eyJhbGciOi..."></textarea>
+    <p class="note">Generate this with <code>tools/build_secrets.py</code> or fetch <code>chatgpt.com/api/auth/session</code> and paste the <code>accessToken</code> value.</p>
   </fieldset>
   <button type="submit">Save and reboot</button>
 </form>

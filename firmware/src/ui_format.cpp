@@ -8,10 +8,9 @@ void formatHumanDuration(int64_t seconds, char* out, size_t out_size) {
   if (seconds < 0) seconds = 0;
   int64_t h = seconds / 3600;
   int64_t m = (seconds % 3600) / 60;
-  int64_t s = seconds % 60;
   if (h > 0) snprintf(out, out_size, "%lldh %02lldm", (long long)h, (long long)m);
-  else if (m > 0) snprintf(out, out_size, "%lldm %02llds", (long long)m, (long long)s);
-  else snprintf(out, out_size, "%llds", (long long)s);
+  else if (m > 0) snprintf(out, out_size, "%lldm", (long long)m);
+  else snprintf(out, out_size, "<1m");
 }
 
 DotColor dotFor(const SourceState& s, int64_t now_unix) {
