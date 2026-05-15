@@ -36,20 +36,20 @@ tools/.venv/bin/python tools/build_secrets.py
 Push credentials over USB serial:
 
 ```bash
-tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0
+./refresh_creds.sh
 ```
 
 Bearer-only refresh:
 
 ```bash
-tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0 --bearer-only
+./refresh_creds.sh --bearer-only
 ```
 
 Recommended cron:
 
 ```cron
-*/45 * * * * cd /home/kali/dev/esp32_usage_monitor && tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0 --bearer-only >> /tmp/esp32_usage_serial_refresh.log 2>&1
-15 4 * * * cd /home/kali/dev/esp32_usage_monitor && tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0 >> /tmp/esp32_usage_serial_refresh.log 2>&1
+*/45 * * * * cd /home/kali/dev/esp32_usage_monitor && ./refresh_creds.sh --bearer-only >> /tmp/esp32_usage_serial_refresh.log 2>&1
+15 4 * * * cd /home/kali/dev/esp32_usage_monitor && ./refresh_creds.sh >> /tmp/esp32_usage_serial_refresh.log 2>&1
 ```
 
 ## Remaining V1 Work

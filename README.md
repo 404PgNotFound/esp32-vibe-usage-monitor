@@ -45,25 +45,23 @@ committed.
 ## Build And Flash
 
 ```bash
-cd firmware
-pio test -e native
-pio run
-pio run -t upload
+./flash.sh
 ```
 
 If the captive portal HTML changed:
 
 ```bash
-pio run -t uploadfs
+./flash.sh --fs-only
 ```
 
 If storage is corrupted from older builds:
 
 ```bash
-pio run -t erase
-pio run -t upload
-pio run -t uploadfs
+./flash.sh --erase
 ```
+
+Use a different serial port with `./flash.sh --port /dev/ttyACM0` or
+`ESP32_PORT=/dev/ttyACM0 ./flash.sh`.
 
 ## First Boot
 
@@ -86,14 +84,13 @@ For routine use, prefer USB serial refresh for Codex.
 Full refresh:
 
 ```bash
-cd /home/kali/dev/esp32_usage_monitor
-tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0
+./refresh_creds.sh
 ```
 
 Bearer-only refresh:
 
 ```bash
-tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0 --bearer-only
+./refresh_creds.sh --bearer-only
 ```
 
 Expected final acknowledgement:
@@ -105,8 +102,8 @@ Expected final acknowledgement:
 For cron:
 
 ```cron
-*/45 * * * * cd /home/kali/dev/esp32_usage_monitor && tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0 --bearer-only >> /tmp/esp32_usage_serial_refresh.log 2>&1
-15 4 * * * cd /home/kali/dev/esp32_usage_monitor && tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0 >> /tmp/esp32_usage_serial_refresh.log 2>&1
+*/45 * * * * cd /home/kali/dev/esp32_usage_monitor && ./refresh_creds.sh --bearer-only >> /tmp/esp32_usage_serial_refresh.log 2>&1
+15 4 * * * cd /home/kali/dev/esp32_usage_monitor && ./refresh_creds.sh >> /tmp/esp32_usage_serial_refresh.log 2>&1
 ```
 
 ## Storage Model
@@ -135,7 +132,7 @@ large cookies.
 Codex stale auth:
 
 ```bash
-tools/.venv/bin/python tools/push_serial.py --port /dev/ttyUSB0
+./refresh_creds.sh
 ```
 
 Serial refresh reports short credential lengths:
