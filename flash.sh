@@ -71,6 +71,11 @@ if [[ ! -x "$PY" ]]; then
   PY="python3"
 fi
 
+PIO="$ROOT/tools/.venv/bin/pio"
+if [[ ! -x "$PIO" ]]; then
+  PIO="pio"
+fi
+
 if [[ "$BUILD_SECRETS" -eq 1 ]]; then
   "$PY" "$ROOT/tools/build_secrets.py"
 fi
@@ -78,21 +83,21 @@ fi
 cd "$ROOT/firmware"
 
 if [[ "$RUN_TESTS" -eq 1 ]]; then
-  pio test -e native
+  "$PIO" test -e native
 fi
 
 if [[ "$ERASE" -eq 1 ]]; then
-  pio run -t erase --upload-port "$PORT"
+  "$PIO" run -t erase --upload-port "$PORT"
 fi
 
 if [[ "$FS_ONLY" -eq 1 ]]; then
-  pio run -t uploadfs --upload-port "$PORT"
+  "$PIO" run -t uploadfs --upload-port "$PORT"
   exit 0
 fi
 
-pio run
-pio run -t upload --upload-port "$PORT"
+"$PIO" run
+"$PIO" run -t upload --upload-port "$PORT"
 
 if [[ "$UPLOAD_FS" -eq 1 ]]; then
-  pio run -t uploadfs --upload-port "$PORT"
+  "$PIO" run -t uploadfs --upload-port "$PORT"
 fi

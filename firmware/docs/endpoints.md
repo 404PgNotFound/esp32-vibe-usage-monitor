@@ -24,9 +24,8 @@
   ```
 
   Pick the membership whose `rate_limit_tier` contains `claude_max` /
-  `claude_pro` / a non-`auto_api_evaluation` value. (For this account the
-  Claude Max org is `d35e8f5e-c453-49d7-bed5-2a045f2d38cc`; the user's
-  config-portal step pastes the right one.)
+  `claude_pro` / a non-`auto_api_evaluation` value. The host-side
+  `tools/build_secrets.py` script discovers this UUID automatically.
 
 ### Response shape
 
@@ -156,7 +155,7 @@ Three consecutive probe cycles confirmed identical results.
 ```
 [boot] cloudflare spike
 [wifi] connecting to <ssid> .
-[wifi] OK  ip=192.168.100.211 rssi=-45
+[wifi] OK  ip=<device-ip> rssi=-45
 
 [CLAUDE] heap_before=248896
 [CLAUDE] status=200  content-type=application/json  cf-mitigated=

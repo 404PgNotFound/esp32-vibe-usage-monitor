@@ -2,7 +2,7 @@
 """
 Push refreshed credentials over USB serial.
 
-This is useful when the ESP32 is on a VLAN that the VM cannot reach over LAN.
+This is useful when the ESP32 is on a network the host cannot reach over LAN.
 Opening the serial port may reset the board; firmware waits briefly during boot
 for this protocol before starting WiFi sync.
 """

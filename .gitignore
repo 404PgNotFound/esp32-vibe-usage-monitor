@@ -3,5 +3,7 @@ firmware/secrets.h
 firmware/wifi.local.txt
 firmware/.vscode/
 tools/.venv/
+__pycache__/
+*.pyc
 *.swp
 .DS_Store
